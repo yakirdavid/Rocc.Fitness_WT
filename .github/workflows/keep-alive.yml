@@ -1,0 +1,28 @@
+# שומר על פרויקט ה-Supabase החינמי פעיל: Supabase משהה פרויקט אחרי שבוע בלי פעילות.
+# פונה לשרת כל 3 ימים עם קריאה קלה (רשימת האתגרים). הכתובת והמפתח נלקחים מ-config.js.
+name: Keep Supabase awake
+
+on:
+  schedule:
+    - cron: "17 6 */3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ping Supabase
+        run: |
+          url=$(grep -oP 'supabaseUrl:\s*"\K[^"]*' config.js)
+          key=$(grep -oP 'supabaseAnonKey:\s*"\K[^"]*' config.js)
+          if [ -z "$url" ] || [ -z "$key" ]; then
+            echo "config.js not configured yet, skipping"; exit 0
+          fi
+          code=$(curl -s -o /tmp/out.json -w '%{http_code}' -X POST "$url/rest/v1/rpc/app_challenges" \
+            -H "apikey: $key" -H "Authorization: Bearer $key" -H "Content-Type: application/json" -d '{}')
+          echo "HTTP $code"; head -c 300 /tmp/out.json; echo
+          [ "$code" = "200" ]
