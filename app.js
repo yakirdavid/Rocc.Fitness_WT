@@ -4,6 +4,7 @@
   const CFG = window.APP_CONFIG || {};
   const DEMO = !CFG.supabaseUrl || !CFG.supabaseAnonKey;
   const SUPABASE_JS = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js";
+  const APP_VERSION = 7;
   const SESSION_KEY = "raccoons-challenge-session";
   const ADMIN_KEY = "raccoons-challenge-admin";
 
@@ -883,6 +884,7 @@
   async function init() {
     $("#gym-name").textContent = CFG.gymName || "Raccoons Fitness";
     $("#demo-banner").hidden = !DEMO;
+    $("#app-ver").textContent = "גרסה " + APP_VERSION;
     try { await refreshChallenges(); }
     catch (e) { app.innerHTML = `<p class="err">${esc(errText(e))}</p>`; return; }
     window.addEventListener("hashchange", route);
