@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>אתגר החודש</title>
+  <meta name="description" content="אתגר הכוח החודשי — רושמים נקודת פתיחה, עובדים כל החודש, ומנצחים את מי שהייתם לפני חודש.">
+  <meta property="og:title" content="אתגר החודש 💪">
+  <meta property="og:description" content="רושמים את המשקל של נקודת הפתיחה ושל מבחן הסיום, ורואים את ההתקדמות במספרים.">
+  <meta name="theme-color" content="#0f1115">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🏋️%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="#"><span class="brand-mark" id="gym-name">ROCC</span><span class="brand-sub">אתגר החודש</span></a>
+      <nav class="tabs" id="tabs" hidden>
+        <a href="#" data-tab="me">התוצאות שלי</a>
+        <a href="#board" data-tab="board">לוח</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="demo-banner" id="demo-banner" hidden>
+    מצב הדגמה — הנתונים נשמרים רק בדפדפן הזה. כדי לשתף עם הקבוצה צריך לחבר מסד נתונים (README.md).
+  </div>
+
+  <main class="wrap" id="app" aria-live="polite">
+    <div class="loading">טוען…</div>
+  </main>
+
+  <footer class="wrap foot">
+    <span>המתחרה היחיד הוא מי שהייתם לפני חודש.</span>
+    <a href="#admin" class="muted-link">כניסת מאמן</a>
+  </footer>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
