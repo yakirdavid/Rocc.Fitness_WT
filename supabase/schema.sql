@@ -299,6 +299,7 @@ end $$;
 
 -- ---------- הרשאות ----------
 
+grant usage on schema public to anon, authenticated;
 revoke execute on all functions in schema public from public, anon, authenticated;
 grant execute on function
   app_register(text, text, boolean),
