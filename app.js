@@ -346,7 +346,7 @@
     const c = current();
     const a = S.me.athlete;
     return `${heroHtml(c)}
-      <p class="sub" style="margin:0 0 12px;color:var(--muted)">היי <b style="color:var(--text)">${esc(a.name)}</b> 👋 המשקלים נשמרים אוטומטית.</p>
+      <p class="greet">היי <b>${esc(a.name)}</b> 👋 המשקלים נשמרים אוטומטית.</p>
       ${c ? c.exercises.map((ex, i) => `<section class="card ex-card" data-card="${esc(ex)}">
           <h3>${esc(ex)}</h3>
           <div class="pair">${slotHtml(c, ex, "start", i)}${slotHtml(c, ex, "end", i)}</div>
@@ -498,7 +498,7 @@
       ${err ? `<p class="err">${esc(err)}</p>` : ""}
       <section class="card"><h2 style="margin-bottom:12px">אתגרים</h2>
         ${S.challenges.length ? S.challenges.map((x) => `<div class="admin-ch">
-          <div class="t"><strong>${esc(fmtMonth(x.month))}${x.is_active ? `<span class="tag" style="color:var(--accent)">פעיל</span>` : ""}</strong>
+          <div class="t"><strong>${esc(fmtMonth(x.month))}${x.is_active ? `<span class="tag active">פעיל</span>` : ""}</strong>
             <span>${x.exercises.map(esc).join(" · ")}</span>
             ${x.start_date || x.end_date ? `<span>פתיחה ${esc(x.start_date ? fmtDay(x.start_date, false) : "—")} · סיום ${esc(x.end_date ? fmtDay(x.end_date, false) : "—")}</span>` : `<span class="warn-txt">חסרים תאריכים</span>`}</div>
           <div class="acts">
