@@ -3,7 +3,7 @@
 
   const CFG = window.APP_CONFIG || {};
   const DEMO = !CFG.supabaseUrl || !CFG.supabaseAnonKey;
-  const SUPABASE_JS = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js";
+  const SUPABASE_JS = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js";
   const SESSION_KEY = "rocc-challenge-session";
   const ADMIN_KEY = "rocc-challenge-admin";
 

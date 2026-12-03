@@ -5,6 +5,6 @@
 // המפתח הזה מיועד להיות ציבורי — כל ההגנה על הנתונים נמצאת בשרת.
 window.APP_CONFIG = {
   supabaseUrl: "https://pxclxiumnvaptuhaoaus.supabase.co",
-  supabaseAnonKey: "",
+  supabaseAnonKey: "sb_publishable_0ADchZJ0PiiGfeNI8A5ZxQ_ucG6dSQN",
   gymName: "ROCC",
 };
