@@ -10,6 +10,9 @@
   const ERRORS = {
     bad_login: "שם או קוד שגויים",
     locked: "יותר מדי ניסיונות שגויים. נסו שוב בעוד 15 דקות, או בקשו מהמאמן לאפס את הקוד.",
+    invalid_recovery: "בחרו שאלת שחזור וכתבו תשובה (לפחות 2 תווים)",
+    bad_answer: "התשובה לא נכונה. נסו לכתוב אותה כמו שכתבתם בהרשמה.",
+    no_recovery: "לחשבון הזה לא הוגדרה שאלת שחזור. בקשו מהמאמן לאפס את הקוד.",
     name_taken: "השם הזה כבר רשום. אם זה אתם — עברו ל\"כניסה\". אחרת הוסיפו שם משפחה או אות.",
     invalid_name: "שם צריך להיות בין 2 ל-40 תווים",
     invalid_pin: "הקוד צריך להיות 4–6 ספרות",
@@ -28,6 +31,8 @@
   // ------------------------------------------------------------------
   const $ = (s, el = document) => el.querySelector(s);
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const normAnswer = (s) => String(s || "").toLowerCase().replace(/[\s.,'"`״׳!?:;()\-]/g, "");
+  const QUESTIONS = ["שם חיית המחמד הראשונה שלי", "העיר שבה נולדתי", "שם בית הספר היסודי שלי", "שם הנעורים של אמא שלי", "הקבוצה שאני אוהד/ת"];
   const norm = (s) => String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
   const fmtKg = (n) => (n == null ? "—" : (Math.round(Number(n) * 100) / 100).toLocaleString("he-IL", { maximumFractionDigits: 2 }));
   const fmtDay = (iso, withWeekday = true) => {
@@ -94,7 +99,10 @@
     return {
       challenges: () => rpc("app_challenges"),
       board: (c) => rpc("app_board", { p_challenge: c }),
-      register: (n, p, pub) => rpc("app_register", { p_name: n, p_pin: p, p_public: pub }),
+      register: (n, p, pub, q, a) => rpc("app_register", { p_name: n, p_pin: p, p_public: pub, p_question: q, p_answer: a }),
+      recoveryQuestion: (n) => rpc("app_recovery_question", { p_name: n }),
+      recoverPin: (n, a, np) => rpc("app_recover_pin", { p_name: n, p_answer: a, p_new_pin: np }),
+      setRecovery: (n, p, q, a) => rpc("app_set_recovery", { p_name: n, p_pin: p, p_question: q, p_answer: a }),
       state: (n, p) => rpc("app_state", { p_name: n, p_pin: p }),
       save: (n, p, c, ex, ph, w) => rpc("app_save_result", { p_name: n, p_pin: p, p_challenge: c, p_exercise: ex, p_phase: ph, p_weight: w }),
       setVisibility: (n, p, v) => rpc("app_set_visibility", { p_name: n, p_pin: p, p_public: v }),
@@ -138,7 +146,7 @@
     };
     const admin = (db, pw) => { if (pw !== db.admin) fail("bad_admin"); };
     const stateOf = (db, a) => ({
-      athlete: { name: a.name, is_public: a.is_public },
+      athlete: { name: a.name, is_public: a.is_public, recovery_question: a.question || null },
       results: db.results.filter((r) => r.athlete_id === a.id),
     });
     const boardData = (db, c, priv) => {
@@ -158,16 +166,38 @@
     return {
       challenges: () => run((db) => [...db.challenges].sort((a, b) => b.month.localeCompare(a.month))),
       board: (c) => run((db) => boardData(db, c, false)),
-      register: (n, p, pub) => run((db) => {
+      register: (n, p, pub, q, ans) => run((db) => {
         const name = String(n || "").trim().replace(/\s+/g, " ");
         if (name.length < 2 || name.length > 40) fail("invalid_name");
         if (!/^\d{4,6}$/.test(p || "")) fail("invalid_pin");
+        if (!String(q || "").trim() || normAnswer(ans).length < 2) fail("invalid_recovery");
         if (db.athletes.some((a) => norm(a.name) === norm(name))) fail("name_taken");
-        const a = { id: "a" + Date.now(), name, pin: p, is_public: pub !== false };
+        const a = { id: "a" + Date.now(), name, pin: p, is_public: pub !== false, question: String(q).trim(), answer: normAnswer(ans) };
         db.athletes.push(a); save(db);
         return stateOf(db, a);
       }),
       state: (n, p) => run((db) => stateOf(db, auth(db, n, p))),
+      recoveryQuestion: (n) => run((db) => {
+        const a = db.athletes.find((x) => norm(x.name) === norm(n));
+        if (!a) fail("not_found");
+        if (!a.question) fail("no_recovery");
+        return { question: a.question };
+      }),
+      recoverPin: (n, ans, np) => run((db) => {
+        if (!/^\d{4,6}$/.test(np || "")) fail("invalid_pin");
+        const a = db.athletes.find((x) => norm(x.name) === norm(n));
+        if (!a) fail("not_found");
+        if (!a.question) fail("no_recovery");
+        if (normAnswer(ans) !== a.answer) fail("bad_answer");
+        a.pin = np; save(db);
+        return { athlete: stateOf(db, a).athlete };
+      }),
+      setRecovery: (n, p, q, ans) => run((db) => {
+        const a = auth(db, n, p);
+        if (!String(q || "").trim() || normAnswer(ans).length < 2) fail("invalid_recovery");
+        a.question = String(q).trim(); a.answer = normAnswer(ans); save(db);
+        return { ok: true, athlete: stateOf(db, a).athlete };
+      }),
       save: (n, p, c, ex, ph, w) => run((db) => {
         const a = auth(db, n, p);
         db.results = db.results.filter((r) => !(r.athlete_id === a.id && r.challenge_id === c && r.exercise === ex && r.phase === ph));
@@ -274,7 +304,46 @@
     </section>`;
   }
 
+  const questionPicker = (prefix = "") => `
+    <label class="field"><span>שאלת שחזור (אם תשכחו את הקוד)</span>
+      <select class="input" name="${prefix}q">
+        <option value="">בחרו שאלה…</option>
+        ${QUESTIONS.map((q) => `<option>${esc(q)}</option>`).join("")}
+        <option value="__custom">שאלה משלי…</option>
+      </select></label>
+    <label class="field" data-custom-q hidden><span>השאלה שלי</span><input class="input" name="${prefix}cq" maxlength="80"></label>
+    <label class="field"><span>התשובה (רק אתם יודעים אותה)</span><input class="input" name="${prefix}a" maxlength="60" autocomplete="off"></label>`;
+  const readQuestion = (f, prefix = "") => {
+    const v = f[prefix + "q"].value;
+    return { q: v === "__custom" ? f[prefix + "cq"].value.trim() : v, a: f[prefix + "a"].value };
+  };
+  const bindQuestionPicker = (root) => root.querySelectorAll("select[name$=q]").forEach((sel) => {
+    sel.onchange = () => { sel.closest("form").querySelector("[data-custom-q]").hidden = sel.value !== "__custom"; };
+  });
+
+  function recoverHtml(err = "") {
+    const R = S.recover || {};
+    return `<section class="card">
+      <h2>שחזור קוד</h2>
+      <p class="sub">${R.question ? "עונים על שאלת השחזור ובוחרים קוד חדש." : "כתבו את השם שאיתו נרשמתם."}</p>
+      <form id="recover-form" novalidate>
+        ${err ? `<p class="err">${esc(err)}</p>` : ""}
+        <label class="field"><span>שם</span>
+          <input class="input" name="name" maxlength="40" autocomplete="nickname" value="${esc(R.name || S.lastName || "")}" ${R.question ? "readonly" : ""}></label>
+        ${R.question ? `
+          <div class="q-box"><span>שאלת השחזור שלכם</span><b>${esc(R.question)}</b></div>
+          <label class="field"><span>התשובה</span><input class="input" name="answer" maxlength="60" autocomplete="off"></label>
+          <label class="field"><span>קוד חדש (4–6 ספרות)</span>
+            <input class="input ltr" name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label>
+          <button class="btn block" type="submit">שמירת קוד חדש וכניסה</button>`
+        : `<button class="btn block" type="submit">המשך</button>`}
+      </form>
+      <p class="hint" style="margin-top:12px"><button type="button" class="link-btn" data-mode="login">חזרה לכניסה</button></p>
+    </section>`;
+  }
+
   function authHtml(err = "") {
+    if (S.authMode === "recover") return recoverHtml(err);
     const reg = S.authMode === "register";
     return `<section class="card">
       <h2>${reg ? "הצטרפות לאתגר" : "כניסה"}</h2>
@@ -289,13 +358,14 @@
           <input class="input" name="name" autocomplete="nickname" maxlength="40" required value="${esc(S.lastName || "")}"></label>
         <label class="field"><span>קוד אישי (4–6 ספרות)</span>
           <input class="input ltr" name="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="${reg ? "new-password" : "current-password"}" required></label>
-        ${reg ? `<div class="switch-row" style="margin:6px 0 16px">
+        ${reg ? `${questionPicker()}
+          <div class="switch-row" style="margin:6px 0 16px">
             <div class="txt"><strong>להציג את התוצאות שלי בלוח</strong><span>אפשר לשנות בכל רגע. כבוי = רק אתם והמאמן רואים.</span></div>
             <label class="switch"><input type="checkbox" name="pub" checked aria-label="להציג את התוצאות שלי בלוח"><span class="track"></span></label>
           </div>` : ""}
         <button class="btn block" type="submit">${reg ? "יאללה, מתחילים" : "כניסה"}</button>
       </form>
-      ${reg ? "" : `<p class="hint" style="margin-top:12px">שכחתם את הקוד? המאמן יכול לאפס אותו.</p>`}
+      ${reg ? "" : `<p class="hint" style="margin-top:12px"><button type="button" class="link-btn" data-mode="recover">שכחתי את הקוד</button></p>`}
     </section>`;
   }
 
@@ -360,6 +430,11 @@
         </div>
       </section>
       ${historyHtml()}
+      ${a.recovery_question ? "" : `<section class="card notice">
+        <h2>הגדירו שאלת שחזור</h2>
+        <p class="sub">כדי שתוכלו לשחזר את הקוד לבד אם תשכחו אותו.</p>
+        <form id="rec-form" novalidate>${questionPicker()}<button class="btn" type="submit">שמירה</button></form>
+      </section>`}
       <details class="card" style="padding:14px 18px">
         <summary style="cursor:pointer;font-weight:700">הגדרות חשבון</summary>
         <form id="pin-form" style="margin-top:14px" novalidate>
@@ -367,6 +442,12 @@
             <input class="input ltr" name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label>
           <button class="btn ghost small" type="submit">החלפת קוד</button>
         </form>
+        <p class="hint" style="margin-top:10px">הקוד הנוכחי שלכם: <b class="num" id="my-pin">••••</b> <button type="button" class="link-btn" id="show-pin">הצגה</button></p>
+        ${a.recovery_question ? `<form id="rec-form" style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px" novalidate>
+          <p class="hint" style="margin-bottom:10px">שאלת השחזור הנוכחית: <b>${esc(a.recovery_question)}</b></p>
+          ${questionPicker()}
+          <button class="btn ghost small" type="submit">עדכון שאלת שחזור</button>
+        </form>` : ""}
         <div class="row" style="margin-top:16px">
           <button class="btn ghost small" id="logout" type="button">יציאה</button>
           <button class="btn danger small" id="delete-me" type="button">מחיקת החשבון והתוצאות</button>
@@ -596,13 +677,49 @@
   }
 
   // ---------- me ----------
+  function loginAs(me, pin) {
+    S.me = me;
+    S.session = { name: me.athlete.name, pin };
+    store.set(SESSION_KEY, S.session);
+    store.set(SESSION_KEY + "-seen", true);
+  }
+
   function bindAuth() {
     app.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => {
-      const f = $("#auth-form");
-      if (f) S.lastName = f.name.value;
+      const f = $("#auth-form") || $("#recover-form");
+      if (f && f.name.value) S.lastName = f.name.value;
       S.authMode = b.dataset.mode;
+      S.recover = null;
       renderMe();
     }));
+    bindQuestionPicker(app);
+    const rf = $("#recover-form");
+    if (rf) {
+      rf.onsubmit = async (ev) => {
+        ev.preventDefault();
+        const btn = rf.querySelector("button[type=submit]");
+        btn.disabled = true;
+        try {
+          if (!S.recover || !S.recover.question) {
+            const name = rf.name.value;
+            S.lastName = name;
+            const r = await api.recoveryQuestion(name);
+            S.recover = { name, question: r.question };
+            renderMe();
+          } else {
+            const pin = rf.pin.value.trim();
+            const r = await api.recoverPin(S.recover.name, rf.answer.value, pin);
+            loginAs(await api.state(r.athlete.name, pin), pin);
+            S.recover = null; S.authMode = "login";
+            toast("הקוד הוחלף ונכנסתם 💪");
+            renderMe();
+          }
+        } catch (e) {
+          renderMe(e.code === "not_found" ? "לא מצאנו מתאמן בשם הזה. בדקו את האיות." : errText(e));
+        }
+      };
+      return;
+    }
     $("#auth-form").onsubmit = async (ev) => {
       ev.preventDefault();
       const f = ev.target;
@@ -611,10 +728,12 @@
       const btn = f.querySelector("button[type=submit]");
       btn.disabled = true;
       try {
-        S.me = S.authMode === "register" ? await api.register(name, pin, f.pub.checked) : await api.state(name, pin);
-        S.session = { name: S.me.athlete.name, pin };
-        store.set(SESSION_KEY, S.session);
-        store.set(SESSION_KEY + "-seen", true);
+        if (S.authMode === "register") {
+          const { q, a } = readQuestion(f);
+          loginAs(await api.register(name, pin, f.pub.checked, q, a), pin);
+        } else {
+          loginAs(await api.state(name, pin), pin);
+        }
         if (S.authMode === "register") toast("נרשמתם! עכשיו רושמים את נקודת הפתיחה 💪");
         renderMe();
       } catch (e) {
@@ -668,6 +787,24 @@
       if (!confirm("למחוק את החשבון וכל התוצאות שלכם מכל החודשים? אי אפשר לבטל.")) return;
       try { await api.deleteMe(S.session.name, S.session.pin); toast("החשבון נמחק"); logout(); }
       catch (e) { toast(errText(e)); }
+    };
+    bindQuestionPicker(app);
+    const rec = $("#rec-form");
+    if (rec) rec.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const { q, a } = readQuestion(rec);
+      try {
+        const r = await api.setRecovery(S.session.name, S.session.pin, q, a);
+        S.me.athlete = r.athlete;
+        toast("שאלת השחזור נשמרה");
+        renderMe();
+      } catch (e) { toast(errText(e)); }
+    };
+    $("#show-pin").onclick = (ev) => {
+      const el = $("#my-pin");
+      const shown = el.textContent !== "••••";
+      el.textContent = shown ? "••••" : S.session.pin;
+      ev.target.textContent = shown ? "הצגה" : "הסתרה";
     };
     $("#pin-form").onsubmit = async (ev) => {
       ev.preventDefault();

@@ -313,3 +313,11 @@ details.card > summary { cursor: pointer; font-weight: 700; }
   .hero h1 { font-size: 34px; }
   .hero::before { width: 300px; height: 300px; }
 }
+
+/* recovery */
+.field select.input { width: 100%; padding: 12px 14px; font-size: 16px; }
+.q-box { background: #e3ecf6; border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; }
+.q-box span { display: block; font-size: 12px; color: var(--muted); }
+.q-box b { font-size: 16px; }
+.card.notice { border-inline-start: 5px solid var(--blue); }
+.link-btn { color: var(--blue); font-weight: 700; }

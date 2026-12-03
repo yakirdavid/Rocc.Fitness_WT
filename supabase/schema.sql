@@ -35,6 +35,8 @@ create table if not exists challenges (
 );
 
 alter table challenges add column if not exists start_date date;
+alter table athletes add column if not exists recovery_question text;
+alter table athletes add column if not exists recovery_hash text;
 alter table challenges add column if not exists end_date date;
 
 create table if not exists results (
@@ -127,21 +129,85 @@ language sql stable security definer set search_path = public, extensions as $$
   )
 $$;
 
+-- תשובת שחזור: בלי רווחים, אותיות קטנות, בלי סימני פיסוק ("תל-אביב" = "תל אביב")
+create or replace function app_norm_answer(p text) returns text
+language sql immutable as $$
+  select regexp_replace(app_norm(p), '[[:space:].,''"`״׳!?:;()\-]', '', 'g')
+$$;
+
+create or replace function app_athlete_json(v uuid) returns jsonb
+language sql stable security definer set search_path = public, extensions as $$
+  select jsonb_build_object('name', name, 'is_public', is_public,
+                            'recovery_question', recovery_question)
+    from athletes where id = v
+$$;
+
 -- ---------- פונקציות ציבוריות (נקראות מהאתר) ----------
 
-create or replace function app_register(p_name text, p_pin text, p_public boolean default true) returns jsonb
+drop function if exists app_register(text, text, boolean);
+create or replace function app_register(p_name text, p_pin text, p_public boolean default true,
+                                        p_question text default null, p_answer text default null) returns jsonb
 language plpgsql security definer set search_path = public, extensions as $$
-declare n text := app_clean_name(p_name); a athletes;
+declare n text := app_clean_name(p_name); q text := app_clean_name(p_question); a athletes;
 begin
   if char_length(n) < 2 or char_length(n) > 40 then return jsonb_build_object('error', 'invalid_name'); end if;
   if coalesce(p_pin, '') !~ '^[0-9]{4,6}$' then return jsonb_build_object('error', 'invalid_pin'); end if;
+  if q = '' or char_length(q) > 80 or char_length(app_norm_answer(p_answer)) < 2 then
+    return jsonb_build_object('error', 'invalid_recovery');
+  end if;
   if exists (select 1 from athletes where name_key = app_norm(n)) then
     return jsonb_build_object('error', 'name_taken');
   end if;
-  insert into athletes (name, name_key, pin_hash, is_public)
-  values (n, app_norm(n), crypt(p_pin, gen_salt('bf', 8)), coalesce(p_public, true))
+  insert into athletes (name, name_key, pin_hash, is_public, recovery_question, recovery_hash)
+  values (n, app_norm(n), crypt(p_pin, gen_salt('bf', 8)), coalesce(p_public, true),
+          q, crypt(app_norm_answer(p_answer), gen_salt('bf', 8)))
   returning * into a;
-  return jsonb_build_object('athlete', jsonb_build_object('name', a.name, 'is_public', a.is_public), 'results', '[]'::jsonb);
+  return jsonb_build_object('athlete', app_athlete_json(a.id), 'results', '[]'::jsonb);
+end $$;
+
+-- שחזור קוד עצמאי: שלב 1 — מה שאלת השחזור של השם הזה
+create or replace function app_recovery_question(p_name text) returns jsonb
+language sql stable security definer set search_path = public, extensions as $$
+  select coalesce(
+    (select case when recovery_question is null then jsonb_build_object('error', 'no_recovery')
+                 else jsonb_build_object('question', recovery_question) end
+       from athletes where name_key = app_norm(p_name)),
+    jsonb_build_object('error', 'not_found'))
+$$;
+
+-- שלב 2 — תשובה נכונה => קוד חדש. אותה נעילה כמו בכניסה (5 טעויות = 15 דקות).
+create or replace function app_recover_pin(p_name text, p_answer text, p_new_pin text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare a athletes;
+begin
+  if coalesce(p_new_pin, '') !~ '^[0-9]{4,6}$' then return jsonb_build_object('error', 'invalid_pin'); end if;
+  select * into a from athletes where name_key = app_norm(p_name) for update;
+  if not found then return jsonb_build_object('error', 'not_found'); end if;
+  if a.recovery_hash is null then return jsonb_build_object('error', 'no_recovery'); end if;
+  if a.locked_until is not null and a.locked_until > now() then return jsonb_build_object('error', 'locked'); end if;
+  if a.recovery_hash = crypt(app_norm_answer(p_answer), a.recovery_hash) then
+    update athletes set pin_hash = crypt(p_new_pin, gen_salt('bf', 8)), failed_attempts = 0, locked_until = null
+     where id = a.id;
+    return jsonb_build_object('athlete', app_athlete_json(a.id));
+  end if;
+  update athletes
+     set failed_attempts = case when failed_attempts + 1 >= 5 then 0 else failed_attempts + 1 end,
+         locked_until    = case when failed_attempts + 1 >= 5 then now() + interval '15 minutes' else null end
+   where id = a.id;
+  return jsonb_build_object('error', 'bad_answer');
+end $$;
+
+create or replace function app_set_recovery(p_name text, p_pin text, p_question text, p_answer text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare v uuid := app_auth(p_name, p_pin); q text := app_clean_name(p_question);
+begin
+  if app_auth_error(v) is not null then return app_auth_error(v); end if;
+  if q = '' or char_length(q) > 80 or char_length(app_norm_answer(p_answer)) < 2 then
+    return jsonb_build_object('error', 'invalid_recovery');
+  end if;
+  update athletes set recovery_question = q, recovery_hash = crypt(app_norm_answer(p_answer), gen_salt('bf', 8))
+   where id = v;
+  return jsonb_build_object('ok', true, 'athlete', app_athlete_json(v));
 end $$;
 
 -- כניסה + כל הנתונים של המתאמן
@@ -151,7 +217,7 @@ declare v uuid := app_auth(p_name, p_pin);
 begin
   if app_auth_error(v) is not null then return app_auth_error(v); end if;
   return jsonb_build_object(
-    'athlete', (select jsonb_build_object('name', name, 'is_public', is_public) from athletes where id = v),
+    'athlete', app_athlete_json(v),
     'results', coalesce((select jsonb_agg(jsonb_build_object(
                   'challenge_id', challenge_id, 'exercise', exercise, 'phase', phase,
                   'weight', weight, 'updated_at', updated_at))
@@ -313,7 +379,10 @@ end $$;
 grant usage on schema public to anon, authenticated;
 revoke execute on all functions in schema public from public, anon, authenticated;
 grant execute on function
-  app_register(text, text, boolean),
+  app_register(text, text, boolean, text, text),
+  app_recovery_question(text),
+  app_recover_pin(text, text, text),
+  app_set_recovery(text, text, text, text),
   app_state(text, text),
   app_save_result(text, text, uuid, text, text, numeric),
   app_set_visibility(text, text, boolean),
