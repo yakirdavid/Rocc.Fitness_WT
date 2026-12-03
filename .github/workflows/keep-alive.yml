@@ -23,6 +23,6 @@ jobs:
             echo "config.js not configured yet, skipping"; exit 0
           fi
           code=$(curl -s -o /tmp/out.json -w '%{http_code}' -X POST "$url/rest/v1/rpc/app_challenges" \
-            -H "apikey: $key" -H "Authorization: Bearer $key" -H "Content-Type: application/json" -d '{}')
+            -H "apikey: $key" -H "Content-Type: application/json" -d '{}')
           echo "HTTP $code"; head -c 300 /tmp/out.json; echo
           [ "$code" = "200" ]
