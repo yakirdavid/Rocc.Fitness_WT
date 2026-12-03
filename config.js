@@ -4,7 +4,7 @@
 //   Project Settings → API → Project URL  וגם  anon public key
 // המפתח הזה מיועד להיות ציבורי — כל ההגנה על הנתונים נמצאת בשרת.
 window.APP_CONFIG = {
-  supabaseUrl: "",
+  supabaseUrl: "https://pxclxiumnvaptuhaoaus.supabase.co",
   supabaseAnonKey: "",
   gymName: "ROCC",
 };
