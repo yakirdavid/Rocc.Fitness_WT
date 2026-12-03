@@ -4,8 +4,8 @@
   const CFG = window.APP_CONFIG || {};
   const DEMO = !CFG.supabaseUrl || !CFG.supabaseAnonKey;
   const SUPABASE_JS = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js";
-  const SESSION_KEY = "rocc-challenge-session";
-  const ADMIN_KEY = "rocc-challenge-admin";
+  const SESSION_KEY = "raccoons-challenge-session";
+  const ADMIN_KEY = "raccoons-challenge-admin";
 
   const ERRORS = {
     bad_login: "שם או קוד שגויים",
@@ -18,6 +18,7 @@
     bad_admin: "סיסמת מאמן שגויה",
     month_taken: "כבר יש אתגר לחודש הזה",
     invalid_challenge: "צריך חודש ולפחות תרגיל אחד (עד 6)",
+    bad_dates: "תאריך הסיום לא יכול להיות לפני תאריך הפתיחה",
     network: "בעיית תקשורת. בדקו את החיבור ונסו שוב.",
   };
   const errText = (e) => ERRORS[e && e.code] || ERRORS.network;
@@ -29,6 +30,12 @@
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const norm = (s) => String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
   const fmtKg = (n) => (n == null ? "—" : (Math.round(Number(n) * 100) / 100).toLocaleString("he-IL", { maximumFractionDigits: 2 }));
+  const fmtDay = (iso, withWeekday = true) => {
+    if (!iso) return "";
+    const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number);
+    return new Intl.DateTimeFormat("he-IL", withWeekday ? { weekday: "long", day: "numeric", month: "numeric" } : { day: "numeric", month: "numeric" })
+      .format(new Date(y, m - 1, d));
+  };
   const fmtMonth = (iso) => {
     const [y, m] = String(iso).split("-").map(Number);
     return new Intl.DateTimeFormat("he-IL", { month: "long", year: "numeric" }).format(new Date(y, m - 1, 1));
@@ -97,6 +104,7 @@
       adminBoard: (a, c) => rpc("app_admin_board", { p_admin: a, p_challenge: c }),
       adminSaveChallenge: (a, ch) => rpc("app_admin_save_challenge", {
         p_admin: a, p_id: ch.id || null, p_title: ch.title, p_month: ch.month, p_exercises: ch.exercises, p_active: ch.is_active,
+        p_start: ch.start_date || null, p_end: ch.end_date || null,
       }),
       adminDeleteChallenge: (a, id) => rpc("app_admin_delete_challenge", { p_admin: a, p_id: id }),
       adminResetPin: (a, n, p) => rpc("app_admin_reset_pin", { p_admin: a, p_name: n, p_new_pin: p }),
@@ -105,10 +113,11 @@
   }
 
   function demoApi() {
-    const KEY = "rocc-challenge-demo-db";
+    const KEY = "raccoons-challenge-demo-db";
     const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`; };
     const seed = () => {
-      const c = { id: "demo-c1", title: "12 חזרות נקיות במשקל הכי כבד", month: thisMonth(), exercises: ["בק סקוואט", "היפ טראסט"], is_active: true };
+      const c = { id: "demo-c1", title: "12 חזרות נקיות במשקל הכי כבד", month: thisMonth(), exercises: ["בק סקוואט", "היפ טראסט"], is_active: true,
+        start_date: thisMonth().slice(0, 8) + "03", end_date: thisMonth().slice(0, 8) + "28" };
       const people = [["מתאמן לדוגמה א", true, [60, 67.5, 80, 95]], ["מתאמנת לדוגמה ב", true, [45, 50, 70, 85]], ["מתאמן לדוגמה ג", true, [90, null, 120, null]], ["מתאמנת לדוגמה ד", false, [55, 60, 90, 100]]];
       const athletes = [], results = [];
       people.forEach(([name, pub, w], i) => {
@@ -162,7 +171,7 @@
       save: (n, p, c, ex, ph, w) => run((db) => {
         const a = auth(db, n, p);
         db.results = db.results.filter((r) => !(r.athlete_id === a.id && r.challenge_id === c && r.exercise === ex && r.phase === ph));
-        if (w != null) db.results.push({ athlete_id: a.id, challenge_id: c, exercise: ex, phase: ph, weight: w });
+        if (w != null) db.results.push({ athlete_id: a.id, challenge_id: c, exercise: ex, phase: ph, weight: w, updated_at: new Date().toISOString() });
         save(db); return { ok: true };
       }),
       setVisibility: (n, p, v) => run((db) => { auth(db, n, p).is_public = v; save(db); return { ok: true }; }),
@@ -188,7 +197,8 @@
         if (db.challenges.some((c) => c.month === month && c.id !== ch.id)) fail("month_taken");
         let c = db.challenges.find((x) => x.id === ch.id);
         if (!c) { c = { id: "c" + Date.now() }; db.challenges.push(c); }
-        Object.assign(c, { title: ch.title || "", month, exercises: ex });
+        if (ch.start_date && ch.end_date && ch.end_date < ch.start_date) fail("bad_dates");
+        Object.assign(c, { title: ch.title || "", month, exercises: ex, start_date: ch.start_date || null, end_date: ch.end_date || null });
         db.challenges.forEach((x) => { if (ch.is_active) x.is_active = x.id === c.id; else if (x.id === c.id) x.is_active = false; });
         save(db); return { ok: true, id: c.id };
       }),
@@ -226,10 +236,15 @@
 
   const current = () => S.challenges.find((c) => c.is_active) || S.challenges[0] || null;
   const challengeById = (id) => S.challenges.find((c) => c.id === id);
+  const myResult = (cid, ex, phase) => (S.me && S.me.results.find((x) => x.challenge_id === cid && x.exercise === ex && x.phase === phase)) || null;
   const myWeight = (cid, ex, phase) => {
-    const r = S.me && S.me.results.find((x) => x.challenge_id === cid && x.exercise === ex && x.phase === phase);
+    const r = myResult(cid, ex, phase);
     return r ? Number(r.weight) : null;
   };
+  const datesHtml = (c) => (c.start_date || c.end_date) ? `<div class="dates">
+      <div class="date"><span>נקודת פתיחה</span><b>${esc(c.start_date ? fmtDay(c.start_date) : "—")}</b></div>
+      <div class="date"><span>מבחן סיום</span><b>${esc(c.end_date ? fmtDay(c.end_date) : "—")}</b></div>
+    </div>` : "";
 
   // ------------------------------------------------------------------
   //  views
@@ -245,6 +260,7 @@
       <p class="eyebrow">אתגר ${esc(fmtMonth(c.month))}</p>
       <h1>${c.exercises.map(esc).join(" + ")}</h1>
       <p class="hero-meta">${esc(c.title || "12 חזרות נקיות במשקל הכי כבד")}</p>
+      ${datesHtml(c)}
       ${compact ? "" : `<details class="how"${S.session ? "" : " open"}>
         <summary>איך זה עובד</summary>
         <ol class="steps">
@@ -284,12 +300,15 @@
   }
 
   function slotHtml(c, ex, phase, i) {
-    const v = myWeight(c.id, ex, phase);
+    const r = myResult(c.id, ex, phase);
+    const v = r ? Number(r.weight) : null;
+    const planned = phase === "start" ? c.start_date : c.end_date;
+    const saved = r && r.updated_at ? `נרשם ${fmtDay(r.updated_at, false)}` : planned ? fmtDay(planned) : "";
     return `<div class="slot">
       <label for="w-${i}-${phase}">${phase === "start" ? "נקודת פתיחה" : "מבחן סיום"}</label>
       <div class="kg"><input id="w-${i}-${phase}" data-ex="${esc(ex)}" data-phase="${phase}" inputmode="decimal" autocomplete="off"
         placeholder="0" value="${v == null ? "" : esc(v)}" aria-label="${esc(ex)} — ${phase === "start" ? "נקודת פתיחה" : "מבחן סיום"} בק״ג"><span class="unit">ק״ג</span></div>
-      <div class="state" data-state></div>
+      <div class="state" data-state>${esc(saved)}</div>
     </div>`;
   }
 
@@ -307,8 +326,15 @@
     const cur = current();
     const past = S.challenges.filter((c) => c !== cur && S.me.results.some((r) => r.challenge_id === c.id));
     if (!past.length) return "";
-    return `<h2 class="section-title">חודשים קודמים</h2><section class="card"><ul class="hist">
-      ${past.map((c) => `<li><div class="m">${esc(fmtMonth(c.month))}</div>
+    let tests = 0, improved = 0;
+    past.forEach((c) => c.exercises.forEach((ex) => {
+      const d = delta(myWeight(c.id, ex, "start"), myWeight(c.id, ex, "end"));
+      if (d) { tests++; if (d.kg > 0) improved++; }
+    }));
+    return `<h2 class="section-title">כל האתגרים שלי</h2><section class="card">
+      <p class="sub">השתתפתם ב-${past.length + (cur && S.me.results.some((r) => r.challenge_id === cur.id) ? 1 : 0)} אתגרים${tests ? ` · שיפרתם ב-${improved} מתוך ${tests} מבחנים` : ""}</p>
+      <ul class="hist">
+      ${past.map((c) => `<li><div class="m">${esc(fmtMonth(c.month))}${c.start_date && c.end_date ? ` <small>${esc(fmtDay(c.start_date, false))} – ${esc(fmtDay(c.end_date, false))}</small>` : ""}</div>
         ${c.exercises.map((ex) => {
           const s = myWeight(c.id, ex, "start"), e = myWeight(c.id, ex, "end"), d = delta(s, e);
           return `<div class="r"><span>${esc(ex)}</span><span>${esc(fmtKg(s))} ← ${esc(fmtKg(e))}${d ? ` <b class="num ${d.kg > 0 ? "up" : d.kg < 0 ? "down" : ""}">(${signed(d.kg, 2)})</b>` : ""}</span></div>`;
@@ -444,6 +470,10 @@
       <p class="sub">${isNew ? "כל חודש — תרגילים חדשים. סמנו \"פעיל\" כדי שזה יהיה האתגר שכולם רואים." : "שינוי שם של תרגיל ינתק תוצאות שכבר נרשמו עליו."}</p>
       <form id="ch-form" novalidate>
         <label class="field"><span>חודש</span><input class="input" type="month" name="month" required value="${esc((ch.month || "").slice(0, 7))}"></label>
+        <div class="date-row">
+          <label class="field"><span>תאריך נקודת פתיחה</span><input class="input" type="date" name="start_date" value="${esc(ch.start_date || "")}"></label>
+          <label class="field"><span>תאריך מבחן סיום</span><input class="input" type="date" name="end_date" value="${esc(ch.end_date || "")}"></label>
+        </div>
         <span class="field" style="margin-bottom:6px"><span>תרגילים</span></span>
         <div class="ex-list" id="ex-list">${ex.map((e) => exInput(e)).join("")}</div>
         <button type="button" class="btn ghost small" id="add-ex" style="margin-bottom:14px">+ תרגיל</button>
@@ -469,7 +499,8 @@
       <section class="card"><h2 style="margin-bottom:12px">אתגרים</h2>
         ${S.challenges.length ? S.challenges.map((x) => `<div class="admin-ch">
           <div class="t"><strong>${esc(fmtMonth(x.month))}${x.is_active ? `<span class="tag" style="color:var(--accent)">פעיל</span>` : ""}</strong>
-            <span>${x.exercises.map(esc).join(" · ")}</span></div>
+            <span>${x.exercises.map(esc).join(" · ")}</span>
+            ${x.start_date || x.end_date ? `<span>פתיחה ${esc(x.start_date ? fmtDay(x.start_date, false) : "—")} · סיום ${esc(x.end_date ? fmtDay(x.end_date, false) : "—")}</span>` : `<span class="warn-txt">חסרים תאריכים</span>`}</div>
           <div class="acts">
             ${x.is_active ? "" : `<button class="btn ghost small" data-activate="${esc(x.id)}">הפעלה</button>`}
             <button class="btn ghost small" data-edit="${esc(x.id)}">עריכה</button>
@@ -550,6 +581,8 @@
         title: f.title.value,
         exercises: [...f.querySelectorAll("[name=ex]")].map((i) => i.value),
         is_active: f.active.checked,
+        start_date: f.start_date.value || null,
+        end_date: f.end_date.value || null,
       };
       try { await api.adminSaveChallenge(S.admin, ch); S.editing = null; await refreshChallenges(); toast("נשמר"); renderAdmin(); }
       catch (e) { if (e.code === "bad_admin") handleAdminError(e); else toast(errText(e)); }
@@ -611,7 +644,7 @@
         try {
           await api.save(S.session.name, S.session.pin, c.id, ex, phase, w);
           S.me.results = S.me.results.filter((r) => !(r.challenge_id === c.id && r.exercise === ex && r.phase === phase));
-          if (w != null) S.me.results.push({ challenge_id: c.id, exercise: ex, phase, weight: w });
+          if (w != null) S.me.results.push({ challenge_id: c.id, exercise: ex, phase, weight: w, updated_at: new Date().toISOString() });
           st.textContent = w == null ? "נמחק" : "נשמר ✓"; st.className = "state ok";
           if (w != null) input.value = w;
         } catch (e) {
@@ -698,7 +731,7 @@
   }
 
   async function init() {
-    $("#gym-name").textContent = CFG.gymName || "ROCC";
+    $("#gym-name").textContent = CFG.gymName || "Raccoons Fitness";
     $("#demo-banner").hidden = !DEMO;
     try { await refreshChallenges(); }
     catch (e) { app.innerHTML = `<p class="err">${esc(errText(e))}</p>`; return; }

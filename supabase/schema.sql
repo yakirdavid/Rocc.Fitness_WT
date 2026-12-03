@@ -1,8 +1,9 @@
 -- =====================================================================
---  ROCC · אתגר החודש — סכמת מסד הנתונים (Supabase / PostgreSQL)
+--  Raccoons Fitness · אתגר החודש — סכמת מסד הנתונים (Supabase / PostgreSQL)
 --
 --  הרצה: Supabase → SQL Editor → New query → הדביקו את כל הקובץ → Run.
---  לפני ההרצה: החליפו את סיסמת המאמן בשורה שמסומנת ב-"CHANGE ME" למטה.
+--  לפני ההרצה הראשונה: החליפו את סיסמת המאמן בשורה שמסומנת ב-"CHANGE ME" למטה.
+--  בטוח להריץ שוב (לעדכון גרסה): לא מוחק נתונים ולא משנה סיסמת מאמן קיימת.
 --
 --  עיקרון האבטחה: הדפדפן לא ניגש לטבלאות ישירות בכלל.
 --  כל הגישה עוברת דרך פונקציות (RPC) שבודקות שם + קוד אישי,
@@ -32,6 +33,9 @@ create table if not exists challenges (
   is_active   boolean not null default false,
   created_at  timestamptz not null default now()
 );
+
+alter table challenges add column if not exists start_date date;
+alter table challenges add column if not exists end_date date;
 
 create table if not exists results (
   id            uuid primary key default gen_random_uuid(),
@@ -207,7 +211,8 @@ end $$;
 create or replace function app_challenges() returns jsonb
 language sql stable security definer set search_path = public, extensions as $$
   select coalesce(jsonb_agg(jsonb_build_object(
-           'id', id, 'title', title, 'month', month, 'exercises', exercises, 'is_active', is_active)
+           'id', id, 'title', title, 'month', month, 'exercises', exercises, 'is_active', is_active,
+           'start_date', start_date, 'end_date', end_date)
          order by month desc), '[]'::jsonb)
     from challenges
 $$;
@@ -234,8 +239,10 @@ begin
   return app_board_data(p_challenge, true);
 end $$;
 
+drop function if exists app_admin_save_challenge(text, uuid, text, date, text[], boolean);
 create or replace function app_admin_save_challenge(p_admin text, p_id uuid, p_title text, p_month date,
-                                                    p_exercises text[], p_active boolean) returns jsonb
+                                                    p_exercises text[], p_active boolean,
+                                                    p_start date default null, p_end date default null) returns jsonb
 language plpgsql security definer set search_path = public, extensions as $$
 declare ex text[]; v uuid;
 begin
@@ -249,14 +256,18 @@ begin
   if cardinality(ex) < 1 or cardinality(ex) > 6 or p_month is null then
     return jsonb_build_object('error', 'invalid_challenge');
   end if;
+  if p_start is not null and p_end is not null and p_end < p_start then
+    return jsonb_build_object('error', 'bad_dates');
+  end if;
   if exists (select 1 from challenges where month = date_trunc('month', p_month)::date and id is distinct from p_id) then
     return jsonb_build_object('error', 'month_taken');
   end if;
   if p_id is null then
-    insert into challenges (title, month, exercises)
-    values (coalesce(btrim(p_title), ''), date_trunc('month', p_month)::date, ex) returning id into v;
+    insert into challenges (title, month, exercises, start_date, end_date)
+    values (coalesce(btrim(p_title), ''), date_trunc('month', p_month)::date, ex, p_start, p_end) returning id into v;
   else
-    update challenges set title = coalesce(btrim(p_title), ''), month = date_trunc('month', p_month)::date, exercises = ex
+    update challenges set title = coalesce(btrim(p_title), ''), month = date_trunc('month', p_month)::date, exercises = ex,
+                          start_date = p_start, end_date = p_end
      where id = p_id returning id into v;
     if v is null then return jsonb_build_object('error', 'not_found'); end if;
   end if;
@@ -312,7 +323,7 @@ grant execute on function
   app_board(uuid),
   app_admin_login(text),
   app_admin_board(text, uuid),
-  app_admin_save_challenge(text, uuid, text, date, text[], boolean),
+  app_admin_save_challenge(text, uuid, text, date, text[], boolean, date, date),
   app_admin_delete_challenge(text, uuid),
   app_admin_reset_pin(text, text, text),
   app_admin_athletes(text)
@@ -320,12 +331,16 @@ to anon, authenticated;
 
 -- ---------- נתונים התחלתיים ----------
 
--- CHANGE ME: החליפו את 'change-me-now' בסיסמת מאמן חזקה לפני ההרצה
+-- CHANGE ME: החליפו את 'change-me-now' בסיסמת מאמן לפני ההרצה הראשונה.
+-- בהרצה חוזרת הסיסמה הקיימת לא משתנה. להחלפת סיסמה:
+--   update app_settings set admin_hash = extensions.crypt('סיסמה-חדשה', extensions.gen_salt('bf', 8));
 insert into app_settings (id, admin_hash)
 values (1, extensions.crypt('change-me-now', extensions.gen_salt('bf', 8)))
-on conflict (id) do update set admin_hash = excluded.admin_hash;
+on conflict (id) do nothing;
 
 -- האתגר הראשון: דצמבר 2026 — בק סקוואט והיפ טראסט
-insert into challenges (title, month, exercises, is_active)
-values ('12 חזרות נקיות במשקל הכי כבד', '2026-12-01', array['בק סקוואט', 'היפ טראסט'], true)
+insert into challenges (title, month, exercises, is_active, start_date, end_date)
+values ('12 חזרות נקיות במשקל הכי כבד', '2026-12-01', array['בק סקוואט', 'היפ טראסט'], true, '2026-12-03', '2026-12-31')
 on conflict (month) do nothing;
+update challenges set start_date = '2026-12-03', end_date = '2026-12-31'
+ where month = '2026-12-01' and start_date is null and end_date is null;
