@@ -24,7 +24,7 @@
     bad_dates: "תאריך הסיום לא יכול להיות לפני תאריך הפתיחה",
     network: "בעיית תקשורת. בדקו את החיבור ונסו שוב.",
   };
-  const errText = (e) => ERRORS[e && e.code] || ERRORS.network;
+  const errText = (e) => (e && ERRORS[e.code]) || (e && e.message ? `${ERRORS.network} (${String(e.message).slice(0, 120)})` : ERRORS.network);
 
   // ------------------------------------------------------------------
   //  helpers
@@ -92,7 +92,7 @@
     const rpc = async (fn, args = {}) => {
       await ready;
       const { data, error } = await client.rpc(fn, args);
-      if (error) throw { code: "network", message: error.message };
+      if (error) { console.error(fn, error); throw { code: "network", message: error.message }; }
       if (data && data.error) throw { code: data.error };
       return data;
     };
@@ -543,6 +543,19 @@
       </form></section>`;
   }
 
+  // רשימת חודשים (במקום input type=month שלא נתמך בספארי ובפיירפוקס)
+  function monthOptions(selected) {
+    const now = new Date();
+    const keys = [];
+    for (let i = -6; i <= 12; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
+      keys.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`);
+    }
+    const sel = (selected || "").slice(0, 7) + "-01";
+    if (selected && !keys.includes(sel)) keys.unshift(sel);
+    return keys.map((k) => `<option value="${k}" ${k === sel ? "selected" : ""}>${esc(fmtMonth(k))}</option>`).join("");
+  }
+
   function challengeFormHtml(ch) {
     const isNew = !ch.id;
     const ex = ch.exercises.length ? ch.exercises : ["", ""];
@@ -550,7 +563,7 @@
       <h2>${isNew ? "אתגר חדש" : "עריכת אתגר"}</h2>
       <p class="sub">${isNew ? "כל חודש — תרגילים חדשים. סמנו \"פעיל\" כדי שזה יהיה האתגר שכולם רואים." : "שינוי שם של תרגיל ינתק תוצאות שכבר נרשמו עליו."}</p>
       <form id="ch-form" novalidate>
-        <label class="field"><span>חודש</span><input class="input" type="month" name="month" required value="${esc((ch.month || "").slice(0, 7))}"></label>
+        <label class="field"><span>חודש</span><select class="input" name="month" required>${monthOptions(ch.month)}</select></label>
         <div class="date-row">
           <label class="field"><span>תאריך נקודת פתיחה</span><input class="input" type="date" name="start_date" value="${esc(ch.start_date || "")}"></label>
           <label class="field"><span>תאריך מבחן סיום</span><input class="input" type="date" name="end_date" value="${esc(ch.end_date || "")}"></label>
@@ -658,7 +671,7 @@
       const f = ev.target;
       const ch = {
         id: S.editing && S.editing.id,
-        month: f.month.value ? f.month.value + "-01" : "",
+        month: f.month.value,
         title: f.title.value,
         exercises: [...f.querySelectorAll("[name=ex]")].map((i) => i.value),
         is_active: f.active.checked,
