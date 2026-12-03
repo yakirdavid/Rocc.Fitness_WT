@@ -338,7 +338,8 @@ begin
     if v is null then return jsonb_build_object('error', 'not_found'); end if;
   end if;
   if coalesce(p_active, false) then
-    update challenges set is_active = (id = v);
+    -- Supabase חוסם UPDATE בלי WHERE, לכן התנאי
+    update challenges set is_active = (id = v) where is_active or id = v;
   else
     update challenges set is_active = false where id = v;
   end if;

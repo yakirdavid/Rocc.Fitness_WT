@@ -4,7 +4,7 @@
   const CFG = window.APP_CONFIG || {};
   const DEMO = !CFG.supabaseUrl || !CFG.supabaseAnonKey;
   const SUPABASE_JS = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js";
-  const APP_VERSION = 7;
+  const APP_VERSION = 8;
   const SESSION_KEY = "raccoons-challenge-session";
   const ADMIN_KEY = "raccoons-challenge-admin";
 
@@ -93,7 +93,7 @@
     const rpc = async (fn, args = {}) => {
       await ready;
       const { data, error } = await client.rpc(fn, args);
-      if (error) { console.error(fn, error); throw { code: "network", message: error.message }; }
+      if (error) { console.error(fn, error); throw { code: "network", message: error.message || error.code || "unknown" }; }
       if (data && data.error) throw { code: data.error };
       return data;
     };
